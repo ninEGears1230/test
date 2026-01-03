@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <link rel="manifest" href="manifest.json">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Advanced Chess Clock</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Font Imports */
+        @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Playfair+Display:wght@700;900&family=Orbitron:wght@500;700&family=Inter:wght@300;400;600&display=swap');
+
+        :root {
+            --bg-color: #000;
+            --card-bg: #0f172a;
+            --text-main: #ffffff;
+            --text-dim: #94a3b8;
+            --border-color: rgba(255, 255, 255, 0.1);
+            --control-icon: #1e293b;
+        }
+
+        html, body {
+            position: fixed;
+            overflow: hidden;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+
+        body {
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            transition: background-color 0.5s ease;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            font-family: 'Inter', sans-serif;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .rotate-180 { transform: rotate(180deg); }
+        .timer-btn {
+            position: relative;
+            overflow: hidden;
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 50%;
+        }
+        
+        .bg-overlay {
+            position: absolute;
+            inset: 0;
+            opacity: 0;
+            transition: opacity 0.4s ease, background-color 0.4s ease, box-shadow 0.4s ease;
+            pointer-events: none;
+            z-index: 0;
+        }
+        
+        .timer-content {
+            position: relative;
+            z-index: 10;
+            pointer-events: none;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .digit-container {
+            display: flex;
+            align-items: baseline;
+            justify-content: center;
+            font-variant-numeric: tabular-nums;
+            transition: all 0.3s ease;
+            position: relative;
+            width: 100%;
+            max-width: 98vw;
+            font-size: clamp(4rem, 20vw, 11rem);
+            gap: 0.02ch;
+        }
+
+        .has-hours { font-size: clamp(3rem, 15vw, 8rem); }
+        .is-short { font-size: clamp(5rem, 25vw, 14rem); }
+        
+        @media (min-width: 640px) {
+            .digit-container { font-size: clamp(5rem, 15vw, 14rem); }
+            .has-hours { font-size: clamp(4rem, 12vw, 10rem); }
+            .is-short { font-size: clamp(6rem, 18vw, 16rem); }
+        }
+
+        .digit { display: inline-flex; justify-content: center; width: 0.85ch; flex-shrink: 0; }
+        .separator { display: inline-flex; justify-content: center; width: 0.3ch; flex-shrink: 0; }
+        
+        .sub-digit {
+            font-size: 0.6em;
+            opacity: 0.8;
+            margin-left: 0.05ch;
+        }
+
+        .player-status { 
+            transition: opacity 0.3s ease, transform 0.3s ease, color 0.3s ease; 
+            font-weight: 800;
+            letter-spacing: 0.6em;
+            font-size: 14px;
+            text-transform: uppercase;
+        }
+        .hide-status { opacity: 0 !important; transform: translateY(-10px); }
+
+        .time-up {
+            color: #ff0000 !important;
+            text-shadow: 0 0 25px #ff0000 !important;
+            animation: shake 0.5s ease-in-out forwards;
+            z-index: 20;
+        }
+        
+        @keyframes shake {
+            0%, 100% { transform: scale(1.1) translateX(0); }
+            25% { transform: scale(1.1) translateX(-5px); }
+            75% { transform: scale(1.1) translateX(5px); }
+        }
+
+        .is-loser { opacity: 0.6; }
+
+        .winner-mode {
+            color: #ef4444 !important;
+            text-shadow: 0 0 40px rgba(239, 68, 68, 0.5) !important;
+            animation: win-pulse 2s infinite ease-in-out;
+        }
+        .mode-dark .winner-mode { color: #ffff00 !important; text-shadow: 0 0 40px #ffff00 !important; }
+        
+        @keyframes win-pulse {
+            0%, 100% { transform: scale(1.2); }
+            50% { transform: scale(1.3); }
+        }
+
+        .win-label {
+            position: absolute;
+            top: -45px; left: 50%; transform: translateX(-50%);
+            font-size: 18px; font-weight: 900; letter-spacing: 0.4em;
+            color: currentColor; text-transform: uppercase;
+            opacity: 0; transition: all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        .winner-mode .win-label { opacity: 1; top: -40px; }
+
+        @keyframes bg-pulse {
+            0%, 100% { opacity: 0.8; }
+            50% { opacity: 0.4; }
+        }
+        .pulse-slow .bg-overlay { animation: bg-pulse 2s infinite ease-in-out; opacity: 1; }
+        .pulse-fast .bg-overlay { animation: bg-pulse 0.5s infinite ease-in-out; opacity: 1; }
+
+        .hidden-part { display: none !important; }
+
+        .ripple {
+            position: absolute; border-radius: 50%; background: rgba(128, 128, 128, 0.3);
+            transform: scale(0); animation: ripple-animation 0.5s linear;
+            pointer-events: none; z-index: 5;
+        }
+        .mode-dark .ripple { background: rgba(255, 255, 255, 0.4); }
+        @keyframes ripple-animation { to { transform: scale(4); opacity: 0; } }
+
+        /* Themes */
+        .theme-modern .digit-container, .theme-modern .player-status { font-family: 'JetBrains Mono', monospace; }
+        .theme-modern.mode-light { --bg-color: #f8fafc; --control-icon: #0f172a; }
+        .theme-modern.mode-light .timer-btn { background-color: #ffffff; border: 1px solid #e2e8f0; }
+        .theme-modern.mode-light .digit-container, .theme-modern.mode-light .player-status { color: #94a3b8; }
+        .theme-modern.mode-light .glow-p1 { border-color: #3b82f6; border-width: 2px; }
+        .theme-modern.mode-light .glow-p1 .bg-overlay { opacity: 1; background: linear-gradient(to top, rgba(59, 130, 246, 0.1), transparent); }
+        .theme-modern.mode-light .glow-p1 .digit-container, .theme-modern.mode-light .glow-p1 .player-status { color: #1e40af; }
+        .theme-modern.mode-light .glow-p2 { border-color: #ef4444; border-width: 2px; }
+        .theme-modern.mode-light .glow-p2 .bg-overlay { opacity: 1; background: linear-gradient(to bottom, rgba(239, 68, 68, 0.1), transparent); }
+        .theme-modern.mode-light .glow-p2 .digit-container, .theme-modern.mode-light .glow-p2 .player-status { color: #991b1b; }
+
+        .theme-modern.mode-dark { --bg-color: #020617; --control-icon: #ffffff; }
+        .theme-modern.mode-dark .timer-btn { background-color: #0f172a; border: 1px solid #1e293b; }
+        .theme-modern.mode-dark .digit-container, .theme-modern.mode-dark .player-status { color: #475569; }
+        .theme-modern.mode-dark .glow-p1 { border-color: #3b82f6; box-shadow: 0 0 20px rgba(59, 130, 246, 0.3); }
+        .theme-modern.mode-dark .glow-p1 .bg-overlay { opacity: 1; background: rgba(59, 130, 246, 0.15); box-shadow: inset 0 0 60px rgba(59, 130, 246, 0.4); }
+        .theme-modern.mode-dark .glow-p1 .digit-container, .theme-modern.mode-dark .glow-p1 .player-status { color: #ffffff; }
+        .theme-modern.mode-dark .glow-p2 { border-color: #ef4444; box-shadow: 0 0 20px rgba(239, 68, 68, 0.3); }
+        .theme-modern.mode-dark .glow-p2 .bg-overlay { opacity: 1; background: rgba(239, 68, 68, 0.15); box-shadow: inset 0 0 60px rgba(239, 68, 68, 0.4); }
+        .theme-modern.mode-dark .glow-p2 .digit-container, .theme-modern.mode-dark .glow-p2 .player-status { color: #ffffff; }
+
+        /* CLASSIC THEME SPECIFIC */
+        .theme-classic .digit-container, .theme-classic .player-status { font-family: 'Playfair Display', serif; }
+        
+        .theme-classic.mode-light { 
+            --bg-color: #e6d5bc; 
+            --control-icon: #5d4037; 
+        }
+        .theme-classic.mode-light .timer-btn { 
+            background: linear-gradient(135deg, #f5e6d3 0%, #ecd9c1 100%); 
+            border: 4px solid #c9b093; 
+            border-radius: 12px; 
+            margin: 8px;
+        }
+        .theme-classic.mode-light #p1-btn { box-shadow: 0 12px 0 #8d6e63, 0 15px 20px rgba(0,0,0,0.2); }
+        .theme-classic.mode-light #p2-btn { box-shadow: 0 -12px 0 #8d6e63, 0 -15px 20px rgba(0,0,0,0.2); }
+        .theme-classic.mode-light .digit-container, .theme-classic.mode-light .player-status { color: #795548; font-weight: 800; text-shadow: 1px 1px 0px rgba(255,255,255,0.5); }
+        .theme-classic.mode-light .glow-p1 { border-color: #b17a4a; transform: translateY(-4px); }
+        .theme-classic.mode-light .glow-p1#p1-btn { box-shadow: 0 18px 0 #5d4037, 0 20px 25px rgba(0,0,0,0.25); }
+        .theme-classic.mode-light .glow-p1 .bg-overlay { opacity: 1; background: radial-gradient(circle at center, #fff8e1 0%, #fdf0d5 100%); }
+        .theme-classic.mode-light .glow-p1 .digit-container, .theme-classic.mode-light .glow-p1 .player-status { color: #4e342e; }
+        .theme-classic.mode-light .glow-p2 { border-color: #8c7b75; transform: translateY(4px); }
+        .theme-classic.mode-light .glow-p2#p2-btn { box-shadow: 0 -18px 0 #4e342e, 0 -20px 25px rgba(0,0,0,0.25); }
+        .theme-classic.mode-light .glow-p2 .bg-overlay { opacity: 1; background: radial-gradient(circle at center, #f5f5f5 0%, #e0e0e0 100%); }
+        .theme-classic.mode-light .glow-p2 .digit-container, .theme-classic.mode-light .glow-p2 .player-status { color: #212121; }
+
+        .theme-classic.mode-dark { 
+            --bg-color: #1a0f0a; 
+            --control-icon: #ffffff; 
+        }
+        .theme-classic.mode-dark .timer-btn { 
+            background: linear-gradient(to bottom, #3d261c, #2b1a12); 
+            border: 6px solid #4a342e; 
+            border-radius: 12px; 
+            margin: 12px; 
+            border-top-color: #5c453d;
+            border-bottom-color: #35241e;
+        }
+        .theme-classic.mode-dark #p1-btn { box-shadow: 0 14px 0 #0d0805, 0 14px 15px rgba(0,0,0,0.6); }
+        .theme-classic.mode-dark #p2-btn { box-shadow: 0 -14px 0 #0d0805, 0 -14px 15px rgba(0,0,0,0.6); }
+        .theme-classic.mode-dark .digit-container, .theme-classic.mode-dark .player-status { color: #5c4033; font-weight: 900; }
+        .theme-classic.mode-dark .glow-p1 { border-color: #c98a40; border-top-color: #e5a65c; transform: translateY(-8px); }
+        .theme-classic.mode-dark .glow-p1#p1-btn { box-shadow: 0 22px 0 #8c5d2a, 0 25px 30px rgba(0,0,0,0.5); }
+        .theme-classic.mode-dark .glow-p1 .bg-overlay { opacity: 1; background-color: #c98a40; }
+        .theme-classic.mode-dark .glow-p1 .digit-container, .theme-classic.mode-dark .glow-p1 .player-status { color: #ffffff; }
+        .theme-classic.mode-dark .glow-p2 { border-color: #eaddca; border-bottom-color: #f5f0e6; transform: translateY(8px); }
+        .theme-classic.mode-dark .glow-p2#p2-btn { box-shadow: 0 -22px 0 #a39482, 0 -25px 30px rgba(0,0,0,0.5); }
+        .theme-classic.mode-dark .glow-p2 .bg-overlay { opacity: 1; background-color: #eaddca; }
+        .theme-classic.mode-dark .glow-p2 .digit-container, .theme-classic.mode-dark .glow-p2 .player-status { color: #1a0f0a; }
+
+        /* CYBER THEME */
+        .theme-cyber .digit-container, .theme-cyber .player-status { font-family: 'Orbitron', sans-serif; }
+        .theme-cyber.mode-light { --bg-color: #faf5ff; --control-icon: #0f172a; }
+        .theme-cyber.mode-light .timer-btn { background-color: rgba(255,255,255,0.95); border: 1.5px solid #e9d5ff; }
+        .theme-cyber.mode-light .digit-container, .theme-cyber.mode-light .player-status { color: #cbd5e1; }
+        .theme-cyber.mode-light .glow-p1 { border-color: #0ea5e9; box-shadow: 0 0 20px rgba(14, 165, 233, 0.4); }
+        .theme-cyber.mode-light .glow-p1 .digit-container, .theme-cyber.mode-light .glow-p1 .player-status { color: #0369a1; }
+        .theme-cyber.mode-light .glow-p2 { border-color: #d946ef; box-shadow: 0 0 20px rgba(217, 70, 239, 0.4); }
+        .theme-cyber.mode-light .glow-p2 .digit-container, .theme-cyber.mode-light .glow-p2 .player-status { color: #a21caf; }
+
+        .theme-cyber.mode-dark { --bg-color: #000000; --control-icon: #ffffff; }
+        .theme-cyber.mode-dark .timer-btn { background-color: rgba(0,0,0,0.9); border: 1px solid #222; }
+        .theme-cyber.mode-dark .digit-container, .theme-cyber.mode-dark .player-status { color: #334155; }
+        .theme-cyber.mode-dark .glow-p1 { border-color: #00ffff; box-shadow: 0 0 20px #00ffff; }
+        .theme-cyber.mode-dark .glow-p1 .digit-container, .theme-cyber.mode-dark .glow-p1 .player-status { color: #00ffff; }
+        .theme-cyber.mode-dark .glow-p2 { border-color: #ff00ff; box-shadow: 0 0 20px #ff00ff; }
+        .theme-cyber.mode-dark .glow-p2 .digit-container, .theme-cyber.mode-dark .glow-p2 .player-status { color: #ff00ff; }
+
+        /* Settings Card & Controls */
+        .settings-card {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(24px);
+            border: 1px solid rgba(0, 0, 0, 0.1);
+            color: #0f172a;
+        }
+        .mode-dark .settings-card {
+            background: rgba(15, 23, 42, 0.85);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            color: white;
+        }
+        .setting-label {
+            color: #475569;
+            font-size: 0.65rem;
+            letter-spacing: 0.15em;
+            text-transform: uppercase;
+            font-weight: 700;
+        }
+        .mode-dark .setting-label { color: #94a3b8; }
+        .setting-input {
+            background: rgba(0, 0, 0, 0.05);
+            border: 1px solid rgba(0, 0, 0, 0.1);
+            color: #0f172a;
+        }
+        .mode-dark .setting-input {
+            background: rgba(30, 41, 59, 0.5);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: white;
+        }
+        .btn-toggle {
+            background: rgba(0, 0, 0, 0.05);
+            color: #64748b;
+            font-size: 0.65rem;
+            font-weight: 600;
+        }
+        .btn-toggle.active { background: #0f172a; color: white; }
+        .mode-dark .btn-toggle { background: rgba(30, 41, 59, 0.5); }
+        .mode-dark .btn-toggle.active { background: white; color: #0f172a; }
+
+        .control-bar {
+            background: rgba(255, 255, 255, 0.9);
+            border: 1px solid rgba(0,0,0,0.1);
+            box-shadow: 0 8px 32px rgba(0,0,0,0.08);
+        }
+        .mode-dark .control-bar {
+            background: rgba(15, 23, 42, 0.85);
+            border: 1px solid rgba(255,255,255,0.15);
+        }
+        .control-btn {
+            background: rgba(0,0,0,0.05);
+            color: var(--control-icon);
+        }
+        .mode-dark .control-btn {
+            background: rgba(255,255,255,0.1);
+            color: white;
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden theme-modern mode-dark" id="body-root">
+
+    <!-- Configuration Modal -->
+    <div id="settings-modal" class="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-6 opacity-0 pointer-events-none transition-opacity duration-300">
+        <div class="settings-card p-8 rounded-[2.5rem] w-full max-w-md shadow-2xl relative transform scale-95 transition-transform duration-300" id="settings-content">
+            <div class="mb-8 text-center flex justify-between items-center">
+                <div class="w-10"></div>
+                <h2 class="text-lg font-light tracking-[0.3em] uppercase">Configure</h2>
+                <button id="toggle-appearance" class="w-10 h-10 rounded-full flex items-center justify-center bg-black/5 dark:bg-white/5 border border-black/5 dark:border-white/5 transition-all active:scale-90">
+                    <svg id="appearance-icon" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"></svg>
+                </button>
+            </div>
+
+            <div class="space-y-6">
+                <div class="space-y-2">
+                    <label class="setting-label ml-1">Initial Time</label>
+                    <div class="grid grid-cols-3 gap-3">
+                        <div class="space-y-1">
+                            <input type="number" id="input-hr" value="0" min="0" max="99" class="setting-input w-full rounded-2xl p-3 text-center text-xl font-light">
+                            <div class="text-[10px] text-center uppercase tracking-widest opacity-50">Hrs</div>
+                        </div>
+                        <div class="space-y-1">
+                            <input type="number" id="input-min" value="5" min="0" max="59" class="setting-input w-full rounded-2xl p-3 text-center text-xl font-light">
+                            <div class="text-[10px] text-center uppercase tracking-widest opacity-50">Min</div>
+                        </div>
+                        <div class="space-y-1">
+                            <input type="number" id="input-sec" value="0" min="0" max="59" class="setting-input w-full rounded-2xl p-3 text-center text-xl font-light">
+                            <div class="text-[10px] text-center uppercase tracking-widest opacity-50">Sec</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="space-y-2">
+                    <label class="setting-label ml-1">Bonus Increment (sec)</label>
+                    <input type="number" id="input-inc" value="0" class="setting-input w-full rounded-2xl p-4 text-center text-xl font-light">
+                </div>
+
+                <div class="space-y-3">
+                    <label class="setting-label ml-1">Aesthetic</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button id="theme-modern" onclick="updateTheme('modern')" class="btn-toggle py-3 rounded-xl">MODERN</button>
+                        <button id="theme-classic" onclick="updateTheme('classic')" class="btn-toggle py-3 rounded-xl">CLASSIC</button>
+                        <button id="theme-cyber" onclick="updateTheme('cyber')" class="btn-toggle py-3 rounded-xl">CYBER</button>
+                    </div>
+                </div>
+
+                <div class="space-y-3">
+                    <label class="setting-label ml-1">Feedback</label>
+                    <div class="flex gap-2">
+                        <button id="toggle-sound" class="btn-toggle flex-1 py-3 rounded-xl text-[10px]">SOUND</button>
+                        <button id="toggle-vibrate" class="btn-toggle flex-1 py-3 rounded-xl text-[10px]">VIBE</button>
+                        <button id="toggle-ripple" class="btn-toggle flex-1 py-3 rounded-xl text-[10px]">RIPPLE</button>
+                    </div>
+                </div>
+
+                <div class="flex gap-4 pt-4">
+                    <button id="resume-btn" class="flex-1 bg-black/5 dark:bg-white/5 text-slate-400 hover:text-slate-600 dark:hover:text-white flex items-center justify-center py-4 rounded-2xl border border-black/5 dark:border-white/5 transition-all">
+                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                    <button id="apply-btn" class="flex-[2] bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center py-4 rounded-2xl shadow-lg active:scale-[0.98] transition-all">
+                        <svg class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main View -->
+    <div class="relative flex-1 flex flex-col h-full p-2 gap-2">
+        <button id="p2-btn" class="timer-btn flex-1 outline-none">
+            <div class="bg-overlay"></div>
+            <div class="timer-content rotate-180">
+                <div id="p2-status" class="player-status mb-4 text-center">Player 2</div>
+                <div id="p2-container" class="digit-container">
+                    <span class="win-label">Winner</span>
+                    <span id="p2-h-part" class="hidden-part"><span id="p2-h1" class="digit">0</span><span id="p2-h2" class="digit">0</span><span class="separator">:</span></span><span id="p2-m-part"><span id="p2-m1" class="digit">0</span><span id="p2-m2" class="digit">5</span><span id="p2-sep1" class="separator">:</span></span><span id="p2-s1" class="digit">0</span><span id="p2-s2" class="digit">0</span><span id="p2-ms-part"><span class="separator sub-digit">.</span><span id="p2-ms" class="digit sub-digit">0</span></span>
+                </div>
+            </div>
+        </button>
+
+        <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 flex gap-6 control-bar backdrop-blur-xl p-3 rounded-full">
+            <button id="pause-btn" class="w-14 h-14 rounded-full control-btn flex items-center justify-center active:scale-90 transition-all">
+                <svg id="pause-icon" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"></svg>
+            </button>
+            <button id="settings-trigger" class="w-14 h-14 rounded-full control-btn flex items-center justify-center active:scale-90 transition-all">
+                <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+                </svg>
+            </button>
+        </div>
+
+        <button id="p1-btn" class="timer-btn flex-1 outline-none">
+            <div class="bg-overlay"></div>
+            <div class="timer-content">
+                <div id="p1-status" class="player-status mb-4 text-center">Player 1</div>
+                <div id="p1-container" class="digit-container">
+                    <span class="win-label">Winner</span>
+                    <span id="p1-h-part" class="hidden-part"><span id="p1-h1" class="digit">0</span><span id="p1-h2" class="digit">0</span><span class="separator">:</span></span><span id="p1-m-part"><span id="p1-m1" class="digit">0</span><span id="p1-m2" class="digit">5</span><span id="p1-sep1" class="separator">:</span></span><span id="p1-s1" class="digit">0</span><span id="p1-s2" class="digit">0</span><span id="p1-ms-part"><span class="separator sub-digit">.</span><span id="p1-ms" class="digit sub-digit">0</span></span>
+                </div>
+            </div>
+        </button>
+    </div>
+
+    <script>
+        // Use an IIFE and avoid window-level pollution where possible for extension safety
+        (function() {
+            const config = {
+                sound: true, vibrate: true, ripple: true,
+                increment: 0, initialMs: 300000, 
+                theme: 'modern', appearance: 'dark',
+                lastRemainingSec: null,
+                suppressFeedbackUntil: 0 // Feedback suppression flag
+            };
+
+            let times = { 1: 300000, 2: 300000 };
+            let activePlayer = null;
+            let isPaused = false;
+            let lastTs = null;
+            let rafId = null;
+            let gameOver = false;
+
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            
+            const el = {
+                modal: document.getElementById('settings-modal'),
+                modalContent: document.getElementById('settings-content'),
+                p1Btn: document.getElementById('p1-btn'),
+                p2Btn: document.getElementById('p2-btn'),
+                p1Cont: document.getElementById('p1-container'),
+                p2Cont: document.getElementById('p2-container'),
+                p1Status: document.getElementById('p1-status'),
+                p2Status: document.getElementById('p2-status'),
+                p1Digits: {
+                    hPart: document.getElementById('p1-h-part'),
+                    mPart: document.getElementById('p1-m-part'),
+                    msPart: document.getElementById('p1-ms-part'),
+                    h1: document.getElementById('p1-h1'), h2: document.getElementById('p1-h2'),
+                    m1: document.getElementById('p1-m1'), m2: document.getElementById('p1-m2'),
+                    s1: document.getElementById('p1-s1'), s2: document.getElementById('p1-s2'),
+                    ms: document.getElementById('p1-ms')
+                },
+                p2Digits: {
+                    hPart: document.getElementById('p2-h-part'),
+                    mPart: document.getElementById('p2-m-part'),
+                    msPart: document.getElementById('p2-ms-part'),
+                    h1: document.getElementById('p2-h1'), h2: document.getElementById('p2-h2'),
+                    m1: document.getElementById('p2-m1'), m2: document.getElementById('p2-m2'),
+                    s1: document.getElementById('p2-s1'), s2: document.getElementById('p2-s2'),
+                    ms: document.getElementById('p2-ms')
+                },
+                pauseIcon: document.getElementById('pause-icon'),
+                appearanceIcon: document.getElementById('appearance-icon'),
+                body: document.getElementById('body-root')
+            };
+
+            function showModal() {
+                if (!isPaused && activePlayer && !gameOver) triggerFeedback(300);
+                isPaused = true;
+                if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+                el.modal.classList.remove('opacity-0', 'pointer-events-none');
+                el.modalContent.classList.remove('scale-95');
+                updateUI();
+            }
+
+            function hideModal() {
+                el.modal.classList.add('opacity-0', 'pointer-events-none');
+                el.modalContent.classList.add('scale-95');
+                updateUI();
+            }
+
+            function triggerFeedback(freq = 400, duration = 0.12, vibeDur = 20) {
+                if (config.vibrate && navigator.vibrate) navigator.vibrate(vibeDur);
+                if (config.sound && audioCtx.state === 'running') {
+                    const osc = audioCtx.createOscillator();
+                    const g = audioCtx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                    g.gain.setValueAtTime(0, audioCtx.currentTime);
+                    g.gain.linearRampToValueAtTime(0.4, audioCtx.currentTime + 0.01);
+                    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+                    osc.connect(g).connect(audioCtx.destination);
+                    osc.start(); osc.stop(audioCtx.currentTime + duration);
+                }
+            }
+
+            function triggerWinFeedback() {
+                const freqs = [523.25, 659.25, 783.99, 1046.50];
+                if (config.vibrate && navigator.vibrate) navigator.vibrate([100, 50, 100, 50, 300]);
+                if (!config.sound) return;
+                freqs.forEach((f, i) => {
+                    setTimeout(() => {
+                        const osc = audioCtx.createOscillator();
+                        const g = audioCtx.createGain();
+                        osc.frequency.setValueAtTime(f, audioCtx.currentTime);
+                        g.gain.setValueAtTime(0.4, audioCtx.currentTime);
+                        g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.5);
+                        osc.connect(g).connect(audioCtx.destination);
+                        osc.start(); osc.stop(audioCtx.currentTime + 0.5);
+                    }, i * 150);
+                });
+            }
+
+            function updateTheme(theme) {
+                config.theme = theme;
+                applyAppearanceAndTheme();
+                updateSettingsUI();
+            }
+
+            function toggleAppearance() {
+                config.appearance = config.appearance === 'dark' ? 'light' : 'dark';
+                applyAppearanceAndTheme();
+                updateSettingsUI();
+                triggerFeedback(700);
+            }
+
+            function applyAppearanceAndTheme() {
+                el.body.className = `h-screen flex flex-col overflow-hidden theme-${config.theme} mode-${config.appearance}`;
+                el.appearanceIcon.innerHTML = config.appearance === 'dark' 
+                    ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />'
+                    : '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707M17.657 17.657l-.707-.707M6.343 6.343l-.707-.707M12 8a4 4 0 100 8 4 4 0 000-8z" />';
+                updateUI();
+            }
+
+            function toggleOpt(key) {
+                config[key] = !config[key];
+                updateSettingsUI();
+            }
+
+            function updateSettingsUI() {
+                ['sound', 'vibrate', 'ripple'].forEach(k => document.getElementById(`toggle-${k}`).classList.toggle('active', config[k]));
+                ['modern', 'classic', 'cyber'].forEach(t => document.getElementById(`theme-${t}`).classList.toggle('active', config.theme === t));
+            }
+
+            function updateTimerDisplay(id) {
+                const ms = Math.max(0, times[id]);
+                const currentTotalSec = Math.floor(ms / 1000);
+
+                // --- FEEDBACK OVERLAP FIX ---
+                if (id === activePlayer && !isPaused && !gameOver) {
+                    if (config.lastRemainingSec !== null && currentTotalSec < config.lastRemainingSec) {
+                        // Check if we are outside the suppression window (approx 1s from start)
+                        const now = performance.now();
+                        if (now > config.suppressFeedbackUntil) {
+                            // Minute feedback
+                            if (currentTotalSec > 0 && (currentTotalSec + 1) % 60 === 0) {
+                                triggerFeedback(200, 0.25, 50);
+                            } 
+                            // 30s/20s warning
+                            else if (currentTotalSec === 29 || currentTotalSec === 19) {
+                                triggerFeedback(440, 0.2, 30);
+                            } 
+                            // 10s countdown
+                            else if (currentTotalSec < 10 && currentTotalSec >= 0) {
+                                triggerFeedback(880, 0.1, 15);
+                            }
+                        }
+                        config.lastRemainingSec = currentTotalSec;
+                    }
+                }
+
+                const h = Math.floor(ms / 3600000);
+                const m = Math.floor((ms % 3600000) / 60000);
+                const s = Math.floor((ms % 60000) / 1000);
+                const t = Math.floor((ms % 1000) / 100);
+                
+                const digits = el[`p${id}Digits`];
+                const container = el[`p${id}Cont`];
+                const btn = el[`p${id}Btn`];
+                const status = el[`p${id}Status`];
+
+                container.classList.remove('time-up', 'winner-mode', 'has-hours', 'is-short', 'is-loser');
+                btn.classList.remove('pulse-slow', 'pulse-fast');
+                status.classList.remove('hide-status');
+
+                if (gameOver) {
+                    if (ms <= 0) {
+                        container.classList.add('time-up');
+                        setTimeout(() => { if (gameOver && times[id] <= 0) container.classList.add('is-loser'); }, 500);
+                    } else {
+                        container.classList.add('winner-mode');
+                        status.classList.add('hide-status');
+                    }
+                } else {
+                    if (h > 0) {
+                        container.classList.add('has-hours');
+                        digits.hPart.classList.remove('hidden-part');
+                        digits.mPart.classList.remove('hidden-part');
+                    } else {
+                        digits.hPart.classList.add('hidden-part');
+                        if (m === 0 && config.initialMs >= 60000) {
+                            digits.mPart.classList.add('hidden-part');
+                            container.classList.add('is-short');
+                        } else {
+                            digits.mPart.classList.remove('hidden-part');
+                        }
+                    }
+                    if (activePlayer === id && !isPaused && ms > 0) {
+                        if (ms < 10000) btn.classList.add('pulse-fast');
+                        else if (ms < 60000) btn.classList.add('pulse-slow');
+                    }
+                }
+
+                const dh = String(h).padStart(2, '0');
+                const dm = String(m).padStart(2, '0');
+                const ds = String(s).padStart(2, '0');
+                
+                digits.h1.textContent = dh[0]; digits.h2.textContent = dh[1];
+                digits.m1.textContent = dm[0]; digits.m2.textContent = dm[1];
+                digits.s1.textContent = ds[0]; digits.s2.textContent = ds[1];
+                digits.ms.textContent = t;
+            }
+
+            function updateUI() {
+                updateTimerDisplay(1); updateTimerDisplay(2);
+                if (gameOver || isPaused) {
+                    el.p1Btn.classList.remove('glow-p1'); el.p2Btn.classList.remove('glow-p2');
+                } else {
+                    el.p1Btn.classList.toggle('glow-p1', activePlayer === 1);
+                    el.p2Btn.classList.toggle('glow-p2', activePlayer === 2);
+                }
+                el.pauseIcon.innerHTML = (isPaused || gameOver || !activePlayer) 
+                    ? '<path d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />'
+                    : '<path d="M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z" />';
+            }
+
+            function loop(now) {
+                if (!lastTs) lastTs = now;
+                if (!isPaused && activePlayer && !gameOver) {
+                    const delta = now - lastTs;
+                    times[activePlayer] -= delta;
+                    if (times[activePlayer] <= 0) {
+                        times[activePlayer] = 0; gameOver = true; activePlayer = null;
+                        triggerWinFeedback();
+                        if (rafId) cancelAnimationFrame(rafId); rafId = null;
+                    }
+                }
+                lastTs = now; updateUI();
+                if (!gameOver && activePlayer && !isPaused) rafId = requestAnimationFrame(loop);
+                else rafId = null;
+            }
+
+            function startLoop() {
+                if (!rafId) { lastTs = performance.now(); rafId = requestAnimationFrame(loop); }
+            }
+
+            function handleTap(id, e) {
+                if (gameOver) return;
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                if (isPaused) return;
+                if (activePlayer === null || activePlayer === id) {
+                    if (activePlayer === id && config.increment > 0) times[id] += config.increment * 1000;
+                    
+                    // --- FEEDBACK OVERLAP FIX: SET SUPPRESSION WINDOW ---
+                    triggerFeedback(id === 1 ? 400 : 500);
+                    config.suppressFeedbackUntil = performance.now() + 800; // 0.8s suppression
+
+                    if (config.ripple) {
+                        const r = document.createElement('span'); r.className = 'ripple';
+                        const parent = (id === 1 ? el.p1Btn : el.p2Btn);
+                        const rect = parent.getBoundingClientRect();
+                        const size = Math.max(rect.width, rect.height);
+                        r.style.width = r.style.height = `${size}px`;
+                        const clientX = e.clientX || (e.touches && e.touches[0] ? e.touches[0].clientX : 0);
+                        const clientY = e.clientY || (e.touches && e.touches[0] ? e.touches[0].clientY : 0);
+                        r.style.left = `${clientX - rect.left - size/2}px`; r.style.top = `${clientY - rect.top - size/2}px`;
+                        parent.appendChild(r); setTimeout(() => r.remove(), 500);
+                    }
+                    activePlayer = id === 1 ? 2 : 1;
+                    config.lastRemainingSec = Math.floor(times[activePlayer] / 1000);
+                    startLoop();
+                }
+            }
+
+            // Public update theme for inline onclicks
+            window.updateTheme = updateTheme;
+
+            document.getElementById('apply-btn').onclick = () => {
+                const h = parseInt(document.getElementById('input-hr').value) || 0;
+                const m = parseInt(document.getElementById('input-min').value) || 0;
+                const s = parseInt(document.getElementById('input-sec').value) || 0;
+                config.increment = parseInt(document.getElementById('input-inc').value) || 0;
+                config.initialMs = (h * 3600 + m * 60 + s) * 1000;
+                if (config.initialMs === 0) config.initialMs = 1000;
+                times[1] = times[2] = config.initialMs;
+                activePlayer = null; isPaused = false; gameOver = false;
+                config.lastRemainingSec = Math.floor(config.initialMs / 1000);
+                if (rafId) cancelAnimationFrame(rafId); rafId = null;
+                hideModal(); triggerFeedback(600); updateUI();
+            };
+
+            document.getElementById('resume-btn').onclick = hideModal;
+            document.getElementById('pause-btn').onclick = () => {
+                if (gameOver) return;
+                if (activePlayer === null) {
+                    activePlayer = 1; config.lastRemainingSec = Math.floor(times[1] / 1000);
+                    triggerFeedback(440); startLoop(); updateUI(); return;
+                }
+                isPaused = !isPaused;
+                if (isPaused) { triggerFeedback(300); updateUI(); } else { triggerFeedback(440); startLoop(); }
+            };
+
+            document.getElementById('settings-trigger').onclick = showModal;
+            document.getElementById('toggle-appearance').onclick = toggleAppearance;
+            document.getElementById('toggle-sound').onclick = () => toggleOpt('sound');
+            document.getElementById('toggle-vibrate').onclick = () => toggleOpt('vibrate');
+            document.getElementById('toggle-ripple').onclick = () => toggleOpt('ripple');
+
+            el.p1Btn.onmousedown = (e) => handleTap(1, e);
+            el.p1Btn.ontouchstart = (e) => { e.preventDefault(); handleTap(1, e); };
+            el.p2Btn.onmousedown = (e) => handleTap(2, e);
+            el.p2Btn.ontouchstart = (e) => { e.preventDefault(); handleTap(2, e); };
+
+            applyAppearanceAndTheme();
+            updateSettingsUI();
+        })();
+    </script>
+</body>
+</html>
